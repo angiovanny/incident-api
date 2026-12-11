@@ -3,7 +3,7 @@ from enum import Enum
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, EmailStr, model_validator
 
 app = FastAPI()
 
@@ -61,7 +61,25 @@ class IncidentUpdate(BaseModel):
         return self
 
 
+class UserType(str, Enum):
+    ADMIN = "ADMIN"
+    TECHNICIAN = "TECHNICIAN"
+    END_USER = "END_USER"
+
+
+class UserCreate(BaseModel):
+    name: str
+    email: EmailStr
+    user_type: UserType
+
+
+class User(UserCreate):
+    id: int
+
+
 incidents: list[Incident] = []
+users: list[User] = []
+counter_users: int = 1
 
 
 @app.get("/")
@@ -99,7 +117,7 @@ def get_incident_by_id(incident_id: UUID) -> Incident:
 
     raise HTTPException(
         status_code=404,
-        detail="Incident not found",
+        detail="Incident not found.",
     )
 
 
@@ -120,7 +138,7 @@ def incident_update(
 
     raise HTTPException(
         status_code=404,
-        detail="Incident not found",
+        detail="Incident not found.",
     )
 
 
@@ -136,5 +154,32 @@ def incident_delete(
 
     raise HTTPException(
         status_code=404,
-        detail="Incident not found",
+        detail="Incident not found.",
+    )
+
+
+@app.post("/users", status_code=201)
+def create_user(user: UserCreate) -> User:
+    global counter_users
+    user_return = User(
+        name=user.name,
+        email=user.email,
+        user_type=user.user_type,
+        id=counter_users,
+    )
+
+    users.append(user_return)
+    counter_users += 1
+    return user_return
+
+
+@app.get("/users/{user_id}")
+def get_user_by_id(user_id: int) -> User:
+    for user in users:
+        if user.id == user_id:
+            return user
+
+    raise HTTPException(
+        status_code=404,
+        detail="User not found."
     )
