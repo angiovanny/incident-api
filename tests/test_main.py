@@ -4,16 +4,26 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from incident_api.main import Incident, app, incidents
+from incident_api import main
+from incident_api.main import (
+    Incident,
+    app,
+    incidents,
+    users,
+)
 
 client = TestClient(app)
 
 
 @pytest.fixture(autouse=True)
-def clean_incidents():
+def clean_storage():
     incidents.clear()
+    users.clear()
+    main.counter_users = 1
     yield
     incidents.clear()
+    users.clear()
+    main.counter_users = 1
 
 
 def test_root_returns_api_status() -> None:
@@ -152,7 +162,7 @@ def test_get_incident_by_id_returns_404_when_incident_does_not_exist() -> None:
     response_get = client.get(f"/incidents/{fake_id}")
 
     assert response_get.status_code == 404
-    assert response_get.json() == {"detail": "Incident not found"}
+    assert response_get.json() == {"detail": "Incident not found."}
 
 
 def test_patch_incident_updates_status() -> None:
@@ -204,7 +214,7 @@ def test_patch_incident_returns_404_when_incident_does_not_exist() -> None:
     response_patch = client.patch(f"/incidents/{fake_id}", json=patch_data)
 
     assert response_patch.status_code == 404
-    assert response_patch.json() == {"detail": "Incident not found"}
+    assert response_patch.json() == {"detail": "Incident not found."}
 
 
 def test_patch_incident_rejects_empty_body() -> None:
@@ -283,7 +293,7 @@ def test_delete_nonexistent_incident_returns_404() -> None:
     response_delete = client.delete(f"/incidents/{fake_id}")
 
     assert response_delete.status_code == 404
-    assert response_delete.json() == {"detail": "Incident not found"}
+    assert response_delete.json() == {"detail": "Incident not found."}
 
 
 def test_delete_incident_preserves_other_incidents() -> None:
@@ -310,3 +320,95 @@ def test_delete_incident_preserves_other_incidents() -> None:
     remaining_ids = {incident["id"] for incident in response_get.json()}
 
     assert remaining_ids == {incident1_id, incident3_id}
+
+
+def test_create_user() -> None:
+    user_data = {
+        "name": "marketing",
+        "email": "marketing@incident-api.info",
+        "user_type": "END_USER",
+    }
+
+    response = client.post("/users", json=user_data)
+    assert response.status_code == 201
+    original_data = response.json()
+    user_id = original_data.pop("id")
+    assert isinstance(user_id, int)
+    assert original_data == user_data
+
+
+def test_create_users_with_sequential_ids() -> None:
+    user1_data = {
+        "name": "marketing",
+        "email": "marketing@incident-api.info",
+        "user_type": "END_USER",
+    }
+    user2_data = {
+        "name": "operations",
+        "email": "operations@incident-api.info",
+        "user_type": "END_USER",
+    }
+    user3_data = {
+        "name": "support",
+        "email": "support@incident-api.info",
+        "user_type": "TECHNICIAN",
+    }
+
+    response1 = client.post("/users", json=user1_data)
+    response2 = client.post("/users", json=user2_data)
+    response3 = client.post("/users", json=user3_data)
+
+    assert response1.status_code == 201
+    assert response2.status_code == 201
+    assert response3.status_code == 201
+    assert response1.json()["id"] == 1
+    assert response2.json()["id"] == 2
+    assert response3.json()["id"] == 3
+
+
+def test_get_user_by_id_returns_created_user() -> None:
+    user_data = {
+        "name": "marketing",
+        "email": "marketing@incident-api.info",
+        "user_type": "END_USER",
+    }
+
+    response = client.post("/users", json=user_data)
+    assert response.status_code == 201
+    user_id = response.json()["id"]
+    response_get = client.get(f"/users/{user_id}")
+    assert response_get.status_code == 200
+    assert response_get.json() == response.json()
+
+
+def test_get_user_by_id_returns_404_when_user_does_not_exist() -> None:
+    response_get = client.get("/users/999")
+    assert response_get.status_code == 404
+    assert response_get.json()["detail"] == "User not found."
+
+
+def test_get_user_by_id_rejects_invalid_id() -> None:
+    response_get = client.get("/users/abc")
+    assert response_get.status_code == 422
+
+
+def test_create_user_rejects_invalid_user_type() -> None:
+    user_data = {
+        "name": "marketing",
+        "email": "marketing@incident-api.info",
+        "user_type": "MANAGER",
+    }
+
+    response = client.post("/users", json=user_data)
+    assert response.status_code == 422
+
+
+def test_create_user_rejects_invalid_email() -> None:
+    user_data = {
+        "name": "marketing",
+        "email": "marketing",
+        "user_type": "END_USER",
+    }
+
+    response = client.post("/users", json=user_data)
+    assert response.status_code == 422
